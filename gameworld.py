@@ -34,7 +34,7 @@ class Space:
             return 0
 
     def __repr__(self):
-        return f"Space(pos={self.pos}, size={self.size}, height={self.height}, usage='{self.usage}')"
+        return f"{self.usage.capitalize()}\n@{self.pos}, {self.height}m"
 
 
 class Floor:
