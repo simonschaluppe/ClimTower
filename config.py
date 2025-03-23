@@ -6,5 +6,6 @@ colors = {
     "retail_food": (245, 245, 220),
     "Light Brow": (181, 101, 29),
     "underground": (101, 67, 33),
-    "Background": (40, 64, 123),
+    "Background": (220, 230, 255),
+    "PV": (40, 64, 123),
 }
