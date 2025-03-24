@@ -111,7 +111,7 @@ class District:
     """One or more buildings in a small district."""
 
     def __init__(self):
-        self.tilesize_in_m2 = 10
+        self.tilesize_in_m2 = 16
         self.spaces = []
         self.outdoor_spaces = []
         self.floors = []
@@ -221,7 +221,7 @@ def add_spaces(space_layout, district):
         usage_iterator = iter(building)
         current_usage, remaining_area = next(usage_iterator, (None, 0))
 
-        for s in range(district.storeys):
+        for s in range(ceil(district.storeys)):
             y = 0 + s * district.storey_height
             for x in range(tiles_p_building):
                 # Move to the next usage type when the current area is exhausted
@@ -236,16 +236,16 @@ def add_spaces(space_layout, district):
                     continue
 
                 # Create a space with the current usage type
-                s = Space(
+                space = Space(
                     pos=(x + xb, y),
                     size=1,
                     height=district.storey_height,
                     usage=current_usage,
                 )
-                district.spaces.append(s)
+                district.spaces.append(space)
 
                 # Subtract space size from remaining area of current usage
-                remaining_area -= s.size * district.tilesize_in_m2
+                remaining_area -= space.size * district.tilesize_in_m2
 
 
 def add_test_pv(district: District):
@@ -272,14 +272,15 @@ def create_layout(district, floor_usage):
 
 def create_district(xlscenario):
     d = District()
-    d.name = xlscenario["name"]
     i = xlscenario["inputs"]
+    d.name = xlscenario["name"] + " " + i.get("Variante / Scenario", "")
 
     d.nfa = i.get("NFA_total")
     d.plot_size = i.get("Grundstücksfläche")
-    d.storeys = ceil(i.get("Geschoßanzahl"))
+    d.storeys = i.get("Anzahl Geschoße", 1)
     print(d.storeys, d.tilesize_in_m2, d.nfa)
     d.buildings = i.get("Anzahl Baukörper", 1)
+
     print(d.buildings)
     d.storey_height = i.get("rh_avg") + i.get("Höhe Geschoßdecken")
     d.xlim = d.plot_size / d.tilesize_in_m2
@@ -298,6 +299,7 @@ def create_district(xlscenario):
 
     add_spaces(space_layout, d)
 
+    d.inputs = i
     return d
 
 

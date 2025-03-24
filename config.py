@@ -9,3 +9,5 @@ colors = {
     "Background": (220, 230, 255),
     "PV": (40, 64, 123),
 }
+
+debug = True
