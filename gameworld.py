@@ -1,12 +1,34 @@
-from math import ceil, floor
+from dataclasses import dataclass
+import logging
+from math import ceil, floor, isnan
+import peexcel.utils.excel as excel
+
+logging.basicConfig(level=logging.DEBUG)
 
 
 class Floor:
     """A horizontal floor beneath a space, represented by a tile"""
 
 
+@dataclass
 class Wall:
-    """outdoorwall:bool"""
+    """
+    Represents a wall.
+
+    Attributes:
+        pos (tuple): The (x, y) position of the wall.
+        length (float): Length of the wall.
+        thickness (float): Thickness of the wall.
+        walltype (str): Type or material of the wall.
+        thermal (bool): Whether the wall has thermal insulation.
+    """
+
+    pos: tuple
+    length: float
+    thickness: float
+    walltype: str
+    vertical: bool
+    thermal: bool  # optional with default value
 
 
 class FloorInsulation:
@@ -124,29 +146,18 @@ class District:
         self.emissions = 0
         self.energy_balance = None
 
+        # TODO: add all required params for usecase
+        # keep connection to excel Project, rewriting,
+        # exporting,
+
     def update_adjacency(self):
-        for space in self.spaces:
-            for i, adjacent_space in enumerate(self.spaces):
-                if (
-                    space.pos[0] == adjacent_space.pos[0] + adjacent_space.size
-                    and space.pos[1] == adjacent_space.pos[1]
-                ):
-                    space.adjacent[3] = adjacent_space  # left
-                elif (
-                    space.pos[0] == adjacent_space.pos[0] - space.size
-                    and space.pos[1] == adjacent_space.pos[1]
-                ):
-                    space.adjacent[1] = adjacent_space  # right
-                elif (
-                    space.pos[1] == adjacent_space.pos[1] - space.height
-                    and space.pos[0] == adjacent_space.pos[0]
-                ):
-                    space.adjacent[0] = adjacent_space  # top
-                elif (
-                    space.pos[1] == adjacent_space.pos[1] + adjacent_space.height
-                    and space.pos[0] == adjacent_space.pos[0]
-                ):
-                    space.adjacent[2] = adjacent_space  # bottom
+        space_by_pos = {(s.pos[0], s.pos[1]): s for s in self.spaces}
+        for s in self.spaces:
+            x, y = s.pos
+            s.adjacent[0] = space_by_pos.get((x, y + s.height + self.storey_height))
+            s.adjacent[1] = space_by_pos.get((x + s.size, y))
+            s.adjacent[2] = space_by_pos.get((x, y - s.height - self.storey_height))
+            s.adjacent[3] = space_by_pos.get((x - s.size, y))
 
     def create_roof_spaces(self):
         """returns a list of coordinate pairs representing the beginning and ending
@@ -156,13 +167,18 @@ class District:
         ]
         for s in uppermost_floor_spaces:
             x, y = s.pos
-            roof_space = Space(pos=(x, y + s.height), size=1, height=3, usage="Roof")
+            roof_space = Space(
+                pos=(x, y + s.height + self.storey_height),
+                size=1,
+                height=3,
+                usage="Roof",
+            )
             roof_space.adjacent[2] = s
             s.adjacent[0] = roof_space
             roof_space.outdoor = True
             self.spaces.append(roof_space)
             self.outdoor_spaces.append(roof_space)
-        print(self.outdoor_spaces)
+        logging.info(self.outdoor_spaces)
 
     def get_spaces(self, usage=None):
         spaces = []
@@ -181,7 +197,6 @@ test_space_layout = [
     ],
     [("school_prim", 600), ("office", 10000)],
 ]
-test_pv = (PVType.roof_east_west, 1000)
 
 
 def create_test_district():
@@ -190,10 +205,10 @@ def create_test_district():
     d.plot_size = 7300
     d.buildings = len(space_layout)  # Number of buildings based on space_layout
     d.storeys = 7
-    d.storey_height = 3
+    d.space_height = 3
     d.tilesize_in_m2 = 60
     d.xlim = d.plot_size / d.tilesize_in_m2
-    d.ylim = d.storeys * d.storey_height
+    d.ylim = d.storeys * d.space_height
 
     # Calculate tile properties based on overall district settings
     d.nfa = sum(area for building in space_layout for _, area in building)
@@ -204,12 +219,15 @@ def create_test_district():
     d.update_adjacency()
     d.create_roof_spaces()
 
-    add_test_pv(d)
+    add_pv(d, 1000)
 
     return d
 
 
 def add_spaces(space_layout, district):
+    logging.debug(
+        f"{district.nfa=} \n {district.tilesize_in_m2=} \n {district.buildings=} \n {district.storeys=}"
+    )
     tiles_p_building = round(
         district.nfa / district.tilesize_in_m2 / district.buildings / district.storeys
     )
@@ -222,7 +240,7 @@ def add_spaces(space_layout, district):
         current_usage, remaining_area = next(usage_iterator, (None, 0))
 
         for s in range(ceil(district.storeys)):
-            y = 0 + s * district.storey_height
+            y = 0 + s * (district.storey_height + district.space_height)
             for x in range(tiles_p_building):
                 # Move to the next usage type when the current area is exhausted
                 while current_usage and remaining_area <= 0:
@@ -239,7 +257,7 @@ def add_spaces(space_layout, district):
                 space = Space(
                     pos=(x + xb, y),
                     size=1,
-                    height=district.storey_height,
+                    height=district.space_height,
                     usage=current_usage,
                 )
                 district.spaces.append(space)
@@ -248,8 +266,9 @@ def add_spaces(space_layout, district):
                 remaining_area -= space.size * district.tilesize_in_m2
 
 
-def add_test_pv(district: District):
-    mount_type, size_m2 = test_pv
+def add_pv(district: District, size_kWp, mount_type=PVType.roof_east_west):
+    # should be a class method
+    size_m2 = size_kWp * 5
     available_roof = district.get_spaces(usage="Roof")
     for i in range(size_m2 // district.tilesize_in_m2):
         if len(available_roof) == 0:
@@ -259,7 +278,7 @@ def add_test_pv(district: District):
         pv.mount_type = mount_type
         district.equipment.append(pv)
         roof_space.contains = pv
-        print(f"Added {mount_type} PV, {size_m2} m²")
+        logging.info(f"Added {mount_type} PV, {size_m2} m²")
 
 
 def create_layout(district, floor_usage):
@@ -270,44 +289,61 @@ def create_layout(district, floor_usage):
     return layout
 
 
-def create_district(xlscenario):
+def create_district(xls: excel.Scenario, depth):  # should pass Project
     d = District()
-    i = xlscenario["inputs"]
-    d.name = xlscenario["name"] + " " + i.get("Variante / Scenario", "")
+    d.tilesize_in_m2 = depth
+    d.scenario = xls
+    inputs = xls.as_dict()["inputs"]
+    # project should be district property
+    # district is only 1 variation
+    # all this should be in the init of d
 
-    d.nfa = i.get("NFA_total")
-    d.plot_size = i.get("Grundstücksfläche")
-    d.storeys = i.get("Anzahl Geschoße", 1)
-    print(d.storeys, d.tilesize_in_m2, d.nfa)
-    d.buildings = i.get("Anzahl Baukörper", 1)
+    d.name = inputs.get("project_name") + " " + inputs.get("Variante / Scenario", "")
+    d.nfa = inputs.get("NFA_total")
+    d.plot_size = inputs.get("Grundstücksfläche")
+    d.storeys = inputs.get("Anzahl Geschoße", 1)
+    logging.debug(d.storeys, d.tilesize_in_m2, d.nfa)
 
-    print(d.buildings)
-    d.storey_height = i.get("rh_avg") + i.get("Höhe Geschoßdecken")
+    try:
+        n = float(inputs.get("Anzahl Baukörper", 1))
+        d.buildings = ceil(n) if not isnan(n) else 1
+    except (TypeError, ValueError):
+        logging.warning(
+            f"Invalid 'Anzahl Baukörper' value: {d.buildings}, defaulting to 1"
+        )
+        d.buildings = 1
+    logging.debug(f"{d.buildings}")
+
+    d.space_height = inputs.get("rh_avg")
+    d.storey_height = inputs.get("Höhe Geschoßdecken", 0.4)
     d.xlim = d.plot_size / d.tilesize_in_m2
-    d.ylim = d.storeys * d.storey_height
+    d.ylim = d.storeys * (d.space_height + d.storey_height)
 
     floor_usage = {
-        "residential": i.get("NFA_residential", 0),
-        "office": i.get("NFA_office", 0),
-        "school_prim": i.get("NFA_schoolprim", 0),
-        "school_sec": i.get("NFA_schoolsec", 0),
-        "retail_food": i.get("NFA_retailfood", 0),
-        "retail_other": i.get("NFA_retailother", 0),
-        "other": i.get("NFA_other"),
+        "residential": inputs.get("NFA_residential", 0),
+        "office": inputs.get("NFA_office", 0),
+        "school_prim": inputs.get("NFA_schoolprim", 0),
+        "school_sec": inputs.get("NFA_schoolsec", 0),
+        "retail_food": inputs.get("NFA_retailfood", 0),
+        "retail_other": inputs.get("NFA_retailother", 0),
+        "other": inputs.get("NFA_other"),
     }
     space_layout = create_layout(d, floor_usage)
 
     add_spaces(space_layout, d)
+    d.update_adjacency()
+    d.create_roof_spaces()
 
-    d.inputs = i
+    add_pv(d, inputs.get("PV_kWp", 0))
+
     return d
 
 
 if __name__ == "__main__":
-    district = create_test_district()
+    # district = create_test_district()
     from peexcel.utils import excel
 
     xlp = excel.Project("C:/Users/Simon Schneider/Code/peexcel/peexcel/IN_Export.xlsx")
     scenario = xlp.scenario()
 
-    d = create_district(scenario)
+    d = create_district(scenario, 15)

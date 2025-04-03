@@ -8,6 +8,10 @@ colors = {
     "underground": (101, 67, 33),
     "Background": (220, 230, 255),
     "PV": (40, 64, 123),
+    "Floor": (140, 140, 184),
+    "Wall": (180, 180, 224),
 }
 
 debug = True
+
+project_path = "C:/Users/Simon Schneider/Code/peexcel/peexcel/IN_Export.xlsx"

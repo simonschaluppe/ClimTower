@@ -8,9 +8,11 @@ import pygame
 import gameworld as gw
 import config
 
-logging.basicConfig(level=logging.INFO)
+
+logging.basicConfig(level=logging.DEBUG)
 
 config.debug = True
+
 
 eng = Engine("ClimTOWER", debug=config.debug, screen_size=(1000, 300))
 eng.renderer.colors = config.colors
@@ -24,21 +26,35 @@ eng.setup_camera(
     mousewheelzoom=True,
 )
 
-
 ### create spaces #################################
 
 
-def create_tilemap(eng, district):
+def create_tilemap(eng, d):
     tm = Tilemap()
-    for s in district.spaces:
+    for s in d.spaces:
+        x, y = s.pos
+        h = d.storey_height
+        color = config.colors["Floor"]
+        if s.usage == "Roof":
+            color = (100, 0, 0)
+            y += h
+            h += 0.2
+        floor = Tile(
+            (x, y - h),
+            (s.size, h),
+            color=color,
+            name="Floor",
+        )
+        tm.add(floor)
+
         if s.outdoor == True:
             continue
         tile = Tile(s.pos, size=(s.size, s.height), color=config.colors[s.usage])
-        tile.on_click = partial(print, s)
+        tile.on_click = partial(logging.debug, s)
         tm.add(tile)
         eng.add_tooltip(tile, str(s), color=tile.color)
 
-    for i, s in enumerate(reversed(district.get_spaces(usage="Roof"))):
+    for i, s in enumerate(reversed(d.get_spaces(usage="Roof"))):
         if not isinstance(s.contains, gw.PV):
             continue
         if i % 2 == 0:
@@ -48,7 +64,8 @@ def create_tilemap(eng, district):
             size=(2, 3),
             img="assets/img/pv_eastwest.png",
             color=config.colors["PV"],
-            use_mask=True,
+            use_mask=False,
+            colorkey=(255, 0, 255),
         )
         tile.on_click = partial(print, s)
         tm.add(tile)
@@ -66,14 +83,16 @@ def load_tilemap(eng, tilemap):
 # district = gw.create_test_district()
 from peexcel.utils import excel
 
-xlp = excel.Project("C:/Users/Simon Schneider/Code/peexcel/peexcel/IN_Export.xlsx")
-scenarios = [xlp.scenario(name) for name in xlp.scenarios]
-districts = [gw.create_district(scen) for scen in scenarios]
+xlp = excel.Project(config.project_path)
+logging.debug(xlp)
+districts = [gw.create_district(scen, depth=15) for scen in xlp.scenarios.values()]
+
 
 tilemaps = []
+assert len(districts) < 10
 for i, d in enumerate(districts):
     tm = create_tilemap(eng, d)
-    print(f"[{i}] tilemap id={id(tm)} with {len(tm.members)} tiles")
+    logging.debug(f"[{i}] tilemap id={id(tm)} with {len(tm.members)} tiles")
     tilemaps.append(tm)
     eng.show_debug(f"[{i+1}] {d.name}")
     handler = partial(load_tilemap, eng, tm)
