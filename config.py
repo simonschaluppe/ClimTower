@@ -14,4 +14,4 @@ colors = {
 
 debug = True
 
-project_path = "C:/Users/Simon Schneider/Code/peexcel/peexcel/IN_Export.xlsx"
+project_path = "C:/Users/Simon Schneider/Code/peexcel/peexcel/Project_Export.xlsx"
